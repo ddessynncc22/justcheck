@@ -89,6 +89,28 @@ exports.activateTenant = async (req, res) => {
   }
 };
 
+exports.adminUpdateTenant = async (req, res) => {
+  try {
+    const allowedFields = ['name', 'subdomain', 'plan', 'status', 'contactEmail', 'contactPhone',
+      'address', 'vatNumber', 'locale', 'currency', 'timezone', 'taxRate', 'receiptFooter',
+      'printerConfig', 'features', 'maxBranches', 'maxStaff', 'maxTables'];
+    const updates = {};
+    allowedFields.forEach(field => {
+      if (req.body[field] !== undefined) updates[field] = req.body[field];
+    });
+    updates.updatedAt = Date.now();
+    const tenant = await Tenant.findByIdAndUpdate(req.params.id, updates, { new: true, runValidators: true });
+    if (!tenant) return res.status(404).json({ success: false, message: 'Tenant not found' });
+    await AuditLog.create({
+      tenant: req.params.id, user: req.user.id, action: 'tenant.admin_update',
+      resource: 'Tenant', resourceId: tenant._id, details: updates,
+    });
+    res.json({ success: true, data: tenant });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 exports.deleteTenant = async (req, res) => {
   try {
     const tenant = await Tenant.findByIdAndUpdate(

@@ -47,6 +47,7 @@ export const tenantAPI = {
   getAll: (params) => API.get('/tenants', { params }),
   createTenant: (data) => API.post('/tenants', data),
   getTenant: (id) => API.get(`/tenants/${id}`),
+  adminUpdateTenant: (id, data) => API.put(`/tenants/${id}`, data),
   suspendTenant: (id) => API.put(`/tenants/${id}/suspend`),
   activateTenant: (id) => API.put(`/tenants/${id}/activate`),
   deleteTenant: (id) => API.delete(`/tenants/${id}`),

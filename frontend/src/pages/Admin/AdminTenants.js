@@ -3,13 +3,19 @@ import { tenantAPI, billingAPI } from '../../api/axios';
 import { toast } from 'react-toastify';
 import Sidebar from '../../components/common/Sidebar';
 
+const emptyForm = { cafeName: '', subdomain: '', ownerName: '', ownerEmail: '', ownerPhone: '', ownerPassword: '', planId: '' };
+const emptyEditForm = { name: '', contactEmail: '', contactPhone: '', planId: '', status: 'active' };
+
 const AdminTenants = () => {
   const [tenants, setTenants] = useState([]);
   const [plans, setPlans] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editingTenant, setEditingTenant] = useState(null);
   const [confirmModal, setConfirmModal] = useState({ show: false, action: null, id: null, message: '' });
-  const [form, setForm] = useState({ cafeName: '', subdomain: '', ownerName: '', ownerEmail: '', ownerPhone: '', ownerPassword: '', planId: '' });
+  const [form, setForm] = useState(emptyForm);
+  const [editForm, setEditForm] = useState(emptyEditForm);
 
   useEffect(() => {
     Promise.all([fetchTenants(), billingAPI.getPlans()])
@@ -18,7 +24,7 @@ const AdminTenants = () => {
   }, []);
 
   const fetchTenants = async () => {
-    try { const res = await tenantAPI.getAll(); setTenants(res.data.data); }
+    try { const res = await tenantAPI.getAll(); setTenants((res.data.data || []).filter(t => t.status !== 'deleted')); }
     catch (err) { console.error(err); }
     finally { setLoading(false); }
   };
@@ -26,6 +32,42 @@ const AdminTenants = () => {
   const handleSuspend = (id) => setConfirmModal({ show: true, action: 'suspend', id, message: 'Are you sure you want to suspend this tenant? They will lose access to their account.' });
   const handleActivate = async (id) => { try { await tenantAPI.activateTenant(id); toast.success('Tenant activated'); fetchTenants(); } catch (err) { toast.error('Failed'); } };
   const handleDelete = (id) => setConfirmModal({ show: true, action: 'delete', id, message: 'Are you sure you want to permanently delete this tenant? This action cannot be undone.' });
+
+  const openEdit = async (id) => {
+    try {
+      const res = await tenantAPI.getTenant(id);
+      const t = res.data.data;
+      setEditingTenant(t);
+      setEditForm({
+        name: t.name || '',
+        contactEmail: t.contactEmail || '',
+        contactPhone: t.contactPhone || '',
+        planId: t.plan?._id || '',
+        status: t.status || 'active',
+      });
+      setShowEditModal(true);
+    } catch (err) {
+      toast.error('Failed to load tenant');
+    }
+  };
+
+  const handleEditSave = async () => {
+    try {
+      await tenantAPI.adminUpdateTenant(editingTenant._id, {
+        name: editForm.name,
+        contactEmail: editForm.contactEmail,
+        contactPhone: editForm.contactPhone,
+        plan: editForm.planId || undefined,
+        status: editForm.status,
+      });
+      toast.success('Tenant updated');
+      setShowEditModal(false);
+      setEditingTenant(null);
+      fetchTenants();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to update tenant');
+    }
+  };
 
   const executeConfirm = async () => {
     const { action, id } = confirmModal;
@@ -42,7 +84,7 @@ const AdminTenants = () => {
       const res = await tenantAPI.createTenant(form);
       toast.success(`Tenant "${res.data.data.tenant.name}" created`);
       setShowModal(false);
-      setForm({ cafeName: '', subdomain: '', ownerName: '', ownerEmail: '', ownerPhone: '', ownerPassword: '', planId: '' });
+      setForm(emptyForm);
       fetchTenants();
     } catch (err) { toast.error(err.response?.data?.message || 'Failed to create tenant'); }
   };
@@ -80,6 +122,7 @@ const AdminTenants = () => {
                         <td><span className={`badge badge-${t.status === 'active' ? 'success' : t.status === 'trial' ? 'info' : t.status === 'suspended' ? 'danger' : 'default'}`}>{t.status}</span></td>
                         <td className="text-sm text-muted">{new Date(t.createdAt).toLocaleDateString()}</td>
                         <td><div className="flex-center gap-4" style={{ justifyContent: 'flex-end' }}>
+                          <button className="btn btn-sm btn-ghost" onClick={() => openEdit(t._id)}>Edit</button>
                           {t.status === 'suspended' ? (
                             <button className="btn btn-sm btn-success" onClick={() => handleActivate(t._id)}>Activate</button>
                           ) : (
@@ -124,6 +167,30 @@ const AdminTenants = () => {
               </div>
               <div className="form-group"><label>Plan (optional)</label><select value={form.planId} onChange={e => setForm({...form, planId: e.target.value})}><option value="">No plan assigned</option>{plans.filter(p => p.isActive).map(p => <option key={p._id} value={p._id}>{p.name} &mdash; Rs. {p.price}/{p.interval}</option>)}</select></div>
               <button className="btn btn-primary mt-16" style={{ width: '100%', justifyContent: 'center' }} onClick={handleCreate}>Create Tenant</button>
+            </div>
+          </div>
+        )}
+
+        {showEditModal && editingTenant && (
+          <div className="modal-overlay" onClick={() => { setShowEditModal(false); setEditingTenant(null); }}>
+            <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 500 }}>
+              <div className="modal-header">
+                <h3 className="modal-title">Edit Tenant</h3>
+                <button className="modal-close" onClick={() => { setShowEditModal(false); setEditingTenant(null); }}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+              </div>
+              <div className="grid grid-2 gap-12">
+                <div className="form-group"><label>Cafe Name</label><input value={editForm.name} onChange={e => setEditForm({...editForm, name: e.target.value})} /></div>
+                <div className="form-group"><label>Contact Email</label><input type="email" value={editForm.contactEmail} onChange={e => setEditForm({...editForm, contactEmail: e.target.value})} /></div>
+                <div className="form-group"><label>Contact Phone</label><input value={editForm.contactPhone} onChange={e => setEditForm({...editForm, contactPhone: e.target.value})} /></div>
+                <div className="form-group"><label>Status</label><select value={editForm.status} onChange={e => setEditForm({...editForm, status: e.target.value})}><option value="active">Active</option><option value="suspended">Suspended</option><option value="trial">Trial</option></select></div>
+              </div>
+              <div className="form-group"><label>Plan</label><select value={editForm.planId} onChange={e => setEditForm({...editForm, planId: e.target.value})}><option value="">No plan assigned</option>{plans.filter(p => p.isActive).map(p => <option key={p._id} value={p._id}>{p.name} &mdash; Rs. {p.price}/{p.interval}</option>)}</select></div>
+              <div className="flex gap-8" style={{ justifyContent: 'flex-end', marginTop: 16 }}>
+                <button className="btn btn-ghost" onClick={() => { setShowEditModal(false); setEditingTenant(null); }}>Cancel</button>
+                <button className="btn btn-primary" onClick={handleEditSave}>Save Changes</button>
+              </div>
             </div>
           </div>
         )}
